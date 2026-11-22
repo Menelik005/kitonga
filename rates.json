@@ -1,0 +1,389 @@
+[
+  [
+    "TPA",
+    "All",
+    "6340004",
+    "Clearing",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "TPA",
+    "COPPER CATHODES",
+    "6340007",
+    "Tracking",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340010",
+    "Port and Green Port",
+    "USD",
+    "Container",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Empty container",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Full container",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340016",
+    "Transportation",
+    "TZS",
+    "Empty container",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340016",
+    "Transportation",
+    "TZS",
+    "Full container",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340115",
+    "Equipment offloading",
+    "USD",
+    "Invoiced tonne",
+    null
+  ],
+  [
+    "TPA",
+    "All",
+    "6340115",
+    "Equipment TPA",
+    "USD",
+    "Container",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "6340004",
+    "Clearing",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "AZIMIO",
+    "COPPER CATHODES",
+    "6340007",
+    "Tracking",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "6340010",
+    "Port charges",
+    "USD",
+    "Container",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Empty container",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Full container",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "6340100",
+    "Supplier handling",
+    "USD",
+    "Container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "6340004",
+    "Clearing",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "6340004",
+    "Clearing",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "6340008",
+    "Handling",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "6340008",
+    "Handling",
+    "USD",
+    "Offloaded tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6340004",
+    "Clearing",
+    "USD",
+    "Discharged tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6340010",
+    "Port charges",
+    "USD",
+    "Discharged tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Discharged tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6340008",
+    "MOFED handling",
+    "USD",
+    "Discharged tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6345008",
+    "Warehouse bags",
+    "USD",
+    "Bag",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "",
+    "Bagging labour",
+    "TZS",
+    "Bag",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6360020",
+    "Mama Malkier additional charge",
+    "TZS",
+    "Discharged tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6360020",
+    "Wheel loaders",
+    "TZS",
+    "Loader shift",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6360020",
+    "Manual trimming",
+    "TZS",
+    "Gang-shift",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "6360020",
+    "Fuel",
+    "TZS",
+    "Actual cost",
+    null
+  ],
+  [
+    "TPA",
+    "COPPER CATHODES",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed tonne",
+    null
+  ],
+  [
+    "TPA",
+    "COPPER CATHODES",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed container",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed tonne",
+    null
+  ],
+  [
+    "AZIMIO",
+    "All",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "7100501",
+    "FOB handling",
+    "USD",
+    "Billed container",
+    null
+  ],
+  [
+    "MOFED",
+    "COFFEE",
+    "7100501",
+    "Coffee handling",
+    "USD",
+    "Billed container",
+    null
+  ],
+  [
+    "MOFED",
+    "SULPHUR",
+    "7100301",
+    "Import handling",
+    "USD",
+    "Billed tonne",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Empty container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER BLISTER",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Full container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Empty container",
+    null
+  ],
+  [
+    "MOFED",
+    "COPPER CONCENTRATE",
+    "6340016",
+    "Transportation",
+    "USD",
+    "Full container",
+    null
+  ]
+]

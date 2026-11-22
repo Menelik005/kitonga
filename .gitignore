@@ -1,0 +1,9 @@
+.local/
+__pycache__/
+.env
+.env.*
+*.xlsx
+*.xls
+*.xlsm
+*.pptx
+*.csv
