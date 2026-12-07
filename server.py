@@ -103,8 +103,8 @@ CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
 COMBINED_REVENUE_HEADERS = [
     'Job', 'Warehouse', 'Commodity', 'GL', 'Container type', 'Billed tonnes',
-    'Billed containers', 'Posted USD', 'Posted USD/t', 'Posted USD/container',
-    'Benchmark USD/t', 'Variance USD/t', 'Expected USD/container', 'Variance USD/container', 'Status',
+    'Billed containers', 'Posted USD', 'Posted rate', 'Rate unit',
+    'Expected rate', 'Rate variance', 'Status',
 ]
 
 def combined_revenue(result):
@@ -150,9 +150,13 @@ def combined_revenue(result):
                 if len(unit_rates) == 2:
                     benchmark = unit_rates['Billed tonne'] + unit_rates['Billed container'] / 25
                     variance = actual - benchmark
+        rate = actual
+        unit = 'USD/t' if actual is not None else ''
+        if actual is None and not tonnes and posted_per_container is not None:
+            rate, unit = posted_per_container, 'USD/container'
+            benchmark, variance = expected_per_container, container_variance
         output.append([job, warehouse, commodity, account, size, tonnes or None, containers or None,
-                       posted, actual, posted_per_container, benchmark, variance, expected_per_container,
-                       container_variance, statuses])
+                       posted, rate, unit, benchmark, variance, statuses])
     return output
 
 
