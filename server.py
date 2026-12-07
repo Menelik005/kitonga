@@ -24,7 +24,7 @@ from historical_report import historical_pages
 from close import ROOT, RATES, read, read_report, run, openpyxl, Presentation, calendar, WAREHOUSES, job_invoice_fields, invoice_fields, assign_warehouses
 
 import shared_close as shared
-from close import COMMODITY_COLUMNS, COMMODITY_ROWS, with_bagging_account, revenue_pivot, REVENUE_PIVOT_HEADERS
+from close import COMMODITY_COLUMNS, COMMODITY_ROWS, with_bagging_account
 
 FILES = ROOT / '.local'
 FILES.mkdir(exist_ok=True, mode=0o700)
@@ -61,7 +61,7 @@ def public_run(result):
         tonnes=FOB_HEADERS.index('Offloaded tonnes')
         report['job_matrix']=[[*row[:column],unit_ratio(row[handling],row[tonnes]),*row[column+1:]]
                               for row in report['job_matrix']]
-    return {**report,'revenue_pivot':revenue_pivot(result.get('revenue', [])),'slides':presentation_pages(result)}
+    return {**report,'slides':presentation_pages(result)}
 
 SAMPLES = {'gl': '2024todate_GL Reload Tanzania.xlsx', 'fob': '2024todate_FOB Tanzania.xlsx'}
 
@@ -98,7 +98,7 @@ HEADERS = {
 }
 
 COMMODITY_TABLE = [[row[column] for column in COMMODITY_COLUMNS] for row in COMMODITY_ROWS]
-CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS), "revenue_pivot": REVENUE_PIVOT_HEADERS}
+CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
 def excel_report(result):
     book = openpyxl.Workbook()
@@ -124,14 +124,17 @@ def excel_report(result):
         sheet=book.create_sheet(names[name])
         rows=result[name]
         if name=='revenue':
-            headers=REVENUE_PIVOT_HEADERS
-            rows=revenue_pivot(rows)
+            headers=[*headers[:8], 'Posted USD per unit', 'Expected USD per unit', *headers[8:]]
+            rows=([*row[:8], None, None, *row[8:]] for row in rows)
         sheet.append(headers)
         for index, row in enumerate(rows,2):
             sheet.append(row[:len(headers)])
             for cell in sheet[index]:
                 if cell.data_type=='f':
                     cell.data_type='s'
+            if name=='revenue':
+                sheet[f'I{index}']=f'=IF(OR(F{index}=0,H{index}=""),"",H{index}/F{index})'
+                sheet[f'J{index}']=f'=IF(OR(F{index}=0,K{index}=""),"",K{index}/F{index})'
             if name=='pnl':
                 sheet[f'E{index}']=f'=B{index}-C{index}-D{index}'
             if name=='job_matrix':

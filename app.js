@@ -154,12 +154,23 @@ let activeTable;
 function table(key, rows, editable = false) {
   const journal = key==='proposed' && tab==='Reconciliation' && runData && !runData.final && period.value>='2026-11';
   if(journal) rows=rows.map(row=>[...row,journalDraft.amounts[`${row[0]}|${row[3]}`]??'']);
-  const headers = journal ? [...config.headers[key],'Approved USD'] : config.headers[key];
+  const revenue = key==='revenue';
+  if(revenue) rows=rows.map(row=>{
+    const quantity=row[5];
+    const perUnit=total=>quantity && Number.isFinite(total) ? total/quantity : null;
+    return [...row, perUnit(row[7]), perUnit(row[8])];
+  });
+  const headers = journal ? [...config.headers[key],'Approved USD'] :
+    revenue ? [...config.headers[key],'Posted USD per unit','Expected USD per unit'] : config.headers[key];
   const prefs = tablePrefs.get(key) ?? {filters:{}, query:'', sort:-1, direction:1};
   tablePrefs.set(key,prefs);
   activeTable = {rows,headers,prefs};
   const columnOrder=headers.map((_,index)=>index);
   if(key==='warehouse_issues')columnOrder.unshift(columnOrder.pop());
+  if(revenue){
+    const [postedRate,expectedRate]=columnOrder.splice(-2);
+    columnOrder.splice(8,0,postedRate,expectedRate);
+  }
   const body = rows.map((row,index) => `<tr data-row="${index}">${columnOrder.map(col=>{const v=row[col]; return `<td data-column="${col}">${editable && col===6
     ? `<input type="number" min="0" step="any" data-rate="${index}" aria-label="${esc(row.slice(0,6).join(' '))}" value="${esc(v)}" placeholder="Pending">`
     : key==='warehouse_issues' && col===6 && tab==='Reconciliation'
@@ -220,16 +231,15 @@ function refreshTable(reorder = false) {
   const query = prefs.query.trim().toLocaleLowerCase();
   if(select('#rate-type'))syncRateFilters(rows,prefs);
   const filters=Object.entries(prefs.filters);
-  const rowFor = node => rows[Number(node.dataset.row)];
-  const matches = row => matchesRateType(row,prefs.rateType) && filters.every(([col,value])=>String(row[col] ?? '')===value)
-    && row.slice(0,activeTable.headers.length).some(v=>String(v ?? '').toLocaleLowerCase().includes(query));
   let count = 0;
   for (const node of nodes) {
-    node.hidden = !matches(rowFor(node));
+    const row = rows[Number(node.dataset.row)];
+    node.hidden = !matchesRateType(row,prefs.rateType) || !filters.every(([col,value])=>String(row[col] ?? '')===value)
+      || !row.slice(0,activeTable.headers.length).some(v=>String(v ?? '').toLocaleLowerCase().includes(query));
     if (!node.hidden) count++;
   }
   if (reorder && prefs.sort >= 0) {
-    const value = node => rowFor(node)[prefs.sort];
+    const value = node => rows[Number(node.dataset.row)][prefs.sort];
     nodes.sort((a,b)=>{
       const x=value(a), y=value(b);
       if (x==null || y==null) return x==null ? (y==null ? 0 : 1) : -1;
@@ -352,9 +362,7 @@ function render() {
     const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
       +`<div class="controls">${Object.entries(views).map(([key,label])=>{
-        const count=key==='revenue' && runData?.revenue
-          ? (runData.revenue_pivot?.length ?? new Set(runData.revenue.map((row,index)=>row[0]||index)).size)
-          : runData?.[key]?.length;
+        const count=runData?.[key]?.length;
         return `<button class="${key===view?'primary':'secondary'}" data-view="${key}">${label}${count===undefined?'':` · ${count}`}</button>`;
       }).join('')}</div>`
       +(runData && view==='warehouse_issues' ? `<section class="panel warehouse-actions">
@@ -368,8 +376,8 @@ function render() {
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
-      +(view==='revenue' ? note('Posted USD combines all charges for each job. Tonne and container rates are shown separately for mixed billing. Expected USD and variance require an expected amount for every charge.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
-      +(runData?(view==='revenue' && runData.revenue_pivot ? table('revenue_pivot',runData.revenue_pivot) : table(view,runData[view])):note('Run a working close to see reconciliation results.'));
+      +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
+      +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')
       +(period.value<'2026-11'?note('Historical preview. Adjustments and final closes start in November 2026.'):'')
