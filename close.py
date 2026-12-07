@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 import calendar
+import csv
 import hashlib
 import io
 import json
@@ -21,6 +22,14 @@ ROOT = Path(__file__).resolve().parent
 REVENUE = {'7100501', '7100300', '7100301'}
 WAREHOUSES = ('TPA', 'AZIMIO', 'MOFED')
 RATE_TEMPLATE = json.loads((ROOT / 'rates.json').read_text())
+BILLING_PATH = Path('/etc/secrets/commodity-billing.csv') if os.environ.get('RENDER') == 'true' else ROOT / 'commodity-billing.csv'
+COMMODITY_ROWS = []
+if BILLING_PATH.is_file():
+    with BILLING_PATH.open(newline='', encoding='utf-8') as billing_file:
+        COMMODITY_ROWS = list(csv.DictReader(billing_file))
+COMMODITY_BILLING = {row['Commodity']: row['Billing Type'] for row in COMMODITY_ROWS}
+COMMODITY_COLUMNS = ('Commodity', 'Billing Type', 'Service', 'Type')
+BILLING_UNITS = {'Tons': 'Billed tonne', 'Container': 'Billed container'}
 RATE_SECRET = Path('/etc/secrets/rates.json')
 RATES = RATE_TEMPLATE
 if os.environ.get('RENDER') == 'true' and RATE_SECRET.is_file():
@@ -291,14 +300,19 @@ def check_revenue(out, r, info, lookup):
     elif len(options)==1 and qty:
         unit, rate = options[0]
         expected = round(qty*rate,2)
-    elif options and qty and info:
-        _,_,_,tonnes,containers,*_ = info
+    elif options and qty:
+        tonnes, containers = info[3:5] if info else (None, None)
         candidates = [(unit,rate) for unit,rate in options if (unit=='Billed container' and qty==containers) or (unit=='Billed tonne' and qty>0 and tonnes is not None and abs(qty-tonnes)<=max(1,tonnes*.02))]
+        if not candidates and qty > 0:
+            default_unit = BILLING_UNITS.get(COMMODITY_BILLING.get(' '.join(product.split()).upper()))
+            candidates = [(unit, rate) for unit, rate in options if unit == default_unit]
         if len(candidates)==1:
             unit, rate=candidates[0]
             expected=round(qty*rate,2)
     variance=round(abs(amount)-expected,2) if expected is not None else None
     status='Review billing unit / rate' if expected is None else 'Rate variance' if abs(variance)>.02 else 'Matches rate'
+    if expected is None and not options:
+        status = 'No applicable USD rate'
     if re.search(r'accru|revers',description,re.I):
         status='Journal or reversal. Review separately.'
     out.append([job,site,product,account,day,qty,unit,-amount,expected,variance,status,description])

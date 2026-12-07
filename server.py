@@ -24,6 +24,7 @@ from historical_report import historical_pages
 from close import ROOT, RATES, read, read_report, run, openpyxl, Presentation, calendar, WAREHOUSES, job_invoice_fields, invoice_fields, assign_warehouses
 
 import shared_close as shared
+from close import COMMODITY_COLUMNS, COMMODITY_ROWS
 
 FILES = ROOT / '.local'
 FILES.mkdir(exist_ok=True, mode=0o700)
@@ -95,6 +96,9 @@ HEADERS = {
     'proposed': ['Job','Warehouse','Commodity','GL','Expected USD','Posted USD','Potential adjustment USD','Review'],
     'rates': ['Warehouse','Commodity','GL','Charge','Currency','Basis','Rate'],
 }
+
+COMMODITY_TABLE = [[row[column] for column in COMMODITY_COLUMNS] for row in COMMODITY_ROWS]
+CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
 def excel_report(result):
     book = openpyxl.Workbook()
@@ -379,13 +383,13 @@ class Handler(BaseHTTPRequestHandler):
         if shared.KEY and route.startswith('/api/'):
             shared.staff(self.shared_token())
         if shared.KEY and route == '/api/shared/config':
-            return self.json(dict(rates=RATES, headers=HEADERS, fob_groups=FOB_GROUPS, samples={}, history=[]))
+            return self.json(dict(rates=RATES, headers=CLIENT_HEADERS, fob_groups=FOB_GROUPS, samples={}, history=[], commodity_billing=COMMODITY_TABLE))
         if shared.KEY and route == '/api/shared/month':
             query = parse_qs(urlsplit(self.path).query)
             period = query.get('period', [''])[0]
             return self.json(shared.month_state(self.shared_token(), period))
         if route=='/api/config':
-            return self.json(dict(rates=RATES,headers=HEADERS,fob_groups=FOB_GROUPS,samples=SAMPLES,history=[name for name,_ in archived_sources()]))
+            return self.json(dict(rates=RATES,headers=CLIENT_HEADERS,fob_groups=FOB_GROUPS,samples=SAMPLES,history=[name for name,_ in archived_sources()],commodity_billing=COMMODITY_TABLE))
         match=re.fullmatch(r'/api/runs/([a-f0-9]{32})',route)
         if match:
             result=self.load_run(match[1])

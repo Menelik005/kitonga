@@ -164,7 +164,8 @@ function table(key, rows, editable = false) {
       : journal && col===8
         ? `<input type="number" step="0.01" inputmode="decimal" data-journal-amount="${esc(`${row[0]}|${row[3]}`)}" aria-label="Approved USD for ${esc(row[0])}, account ${esc(row[3])}" value="${esc(v)}" placeholder="Skip">`
         : esc(typeof v==='number' ? amount(v):v)}</td>`}).join('')}</tr>`).join('');
-  const facets = editable ? ['Warehouse','Commodity','GL'] : ['Warehouse','Source warehouse','Commodity','GL','Account','Cost GL','Status','Job status','Area','Invoice status','Invoice month','Invoice GL date'];
+  const facets = key==='commodity_billing' ? ['Billing Type','Service','Type'] :
+    editable ? ['Warehouse','Commodity','GL','Basis'] : ['Warehouse','Source warehouse','Commodity','GL','Account','Cost GL','Status','Job status','Area','Invoice status','Invoice month','Invoice GL date'];
   const filters = facets.flatMap(label=>{
     const col=headers.indexOf(label);
     if(col<0)return [];
@@ -172,7 +173,7 @@ function table(key, rows, editable = false) {
     if((!values.length && !label.startsWith('Invoice')) || (values.length>60 && label!=='Invoice GL date'))return [];
     if(!values.includes(prefs.filters[col])) delete prefs.filters[col];
     const id=`filter-${col}`;
-    return [`<label class="filter-control" for="${id}">${esc(label)}<select id="${id}" data-filter-column="${col}" name="${id}">
+    return [`<label class="filter-control" for="${id}">${esc(editable && label==='Basis'?'Billing type':label)}<select id="${id}" data-filter-column="${col}" name="${id}">
       <option value="">Any</option>${values.map(value=>`<option value="${esc(value)}" ${prefs.filters[col]===value?'selected':''}>${esc(editable && col===1 && value==='All'?'All commodities':value)}</option>`).join('')}</select></label>`];
   });
   return `<div class="controls filters ${editable?'rate-filters':''}" role="group" aria-label="Table filters">
@@ -195,7 +196,7 @@ function matchesRateType(row, type){
 }
 function syncRateFilters(rows,prefs){
   let eligible=rows.filter(row=>matchesRateType(row,prefs.rateType) && (!prefs.filters[0]||row[0]===prefs.filters[0]));
-  for(const col of [1,2]){
+  for(const col of [1,2,5]){
     const dropdown=select(`[data-filter-column="${col}"]`);
     if(!dropdown)continue;
     const options=[...new Set(eligible.map(row=>String(row[col]??'')).filter(Boolean))].sort(collator.compare);
@@ -339,9 +340,13 @@ function render() {
   } else if(tab==='Rates'){
     page.innerHTML=title('Rates',`Edit rates for ${period.value}. The next close run uses the saved rates for this month.`)+(sharedMode?sharedRateControls():'')+table('rates',rates(),true);
   } else if(tab==='Reconciliation'){
-    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
+    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',commodity_billing:'Commodity billing',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
+    const commodityRows=config.commodity_billing??[];
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
-      +`<div class="controls">${Object.entries(views).map(([key,label])=>`<button class="${key===view?'primary':'secondary'}" data-view="${key}">${label}${runData?` · ${runData[key].length}`:''}</button>`).join('')}</div>`
+      +`<div class="controls">${Object.entries(views).map(([key,label])=>{
+        const count=key==='commodity_billing'?commodityRows.length:runData?.[key]?.length;
+        return `<button class="${key===view?'primary':'secondary'}" data-view="${key}">${label}${count===undefined?'':` · ${count}`}</button>`;
+      }).join('')}</div>`
       +(runData && view==='warehouse_issues' ? `<section class="panel warehouse-actions">
         <div><h2>Warehouse assignments</h2><p id="assignment-count" role="status"></p><p>Edit the table or fill the <strong>Assign to</strong> column in Excel. Imported assignments are ready to review before you apply them.</p></div>
         <div class="controls"><button type="button" class="secondary" data-action="export-fixes">Export fixes</button>
@@ -349,11 +354,15 @@ function render() {
         <button type="button" class="primary" data-action="recheck">Apply assignments</button></div></section>` : '')
       +(runData && !runData.final && period.value>='2026-11' && view==='proposed' ? `<section class="panel">
         <h2>Accrual journal</h2><p>Enter approved USD amounts in the table. Positive amounts accrue cost. Negative amounts reverse cost. The offset is account 4050002.</p>
-        <div class="controls"><label>Posting date <input type="date" data-journal-field="date" value="${esc(journalDraft.date)}"></label>
-        <label>BC1 rate <input type="number" step="any" min="0" data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
-        <label>BC2 rate <input type="number" step="any" min="0" data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
+        <div class="controls"><label>Posting date <input type="date" required data-journal-field="date" value="${esc(journalDraft.date)}"></label>
+        <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
+        <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
-      +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
+      +(view==='commodity_billing'
+        ? note('The commodity billing type is used when the FOB quantity does not match a billing unit and a corresponding USD rate is configured.')
+          +(commodityRows.length?table(view,commodityRows):note('The commodity billing list has not been configured.'))
+        : (view==='revenue' ? `<div class="controls"><button class="secondary" data-view="commodity_billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
+          +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.')));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')
       +(period.value<'2026-11'?note('Historical preview. Adjustments and final closes start in November 2026.'):'')
@@ -522,9 +531,15 @@ document.addEventListener('click',event=>{
     selectRateRevision(value.id);
     status.textContent='Rate revision saved. Refresh the preview to apply it.';
   });
-  if(b.dataset.action==='journal')perform('Preparing the accrual journal…',downloadJournal);
+  if(b.dataset.action==='journal'){
+    for(const field of page.querySelectorAll('[data-journal-field]')){
+      if(!field.reportValidity())return;
+    }
+    perform('Preparing the accrual journal…',downloadJournal);
+  }
   if(b.dataset.action==='export-fixes')perform('Preparing the fixes workbook…',exportFixes);
   if(b.dataset.action==='recheck')perform('Applying warehouse assignments…',()=>execute(false,'Reconciliation'));
+  if(b.dataset.action==='refresh-revenue')perform('Refreshing revenue checks…',()=>execute(false,'Reconciliation'));
   if(b.dataset.action==='refresh-preview')perform('Refreshing the report previews…',()=>execute(false,tab));
   if(b.dataset.action==='run')perform('Reconciling current-month transactions…',()=>execute());
   if(b.dataset.action==='final')perform('Preparing the final report preview…',async()=>{
