@@ -104,7 +104,7 @@ CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 COMBINED_REVENUE_HEADERS = [
     'Job', 'Warehouse', 'Commodity', 'GL', 'Container type', 'Billed tonnes',
     'Billed containers', 'Posted USD', 'Combined posted USD/t', 'Benchmark USD/t',
-    'Variance USD/t', 'Status',
+    'Variance USD/t', 'Posted USD/container', 'Status',
 ]
 
 def combined_revenue(result):
@@ -122,6 +122,8 @@ def combined_revenue(result):
         tonnes = sum(row[5] or 0 for row in lines if row[6] == 'Billed tonne')
         containers = sum(row[5] or 0 for row in lines if row[6] == 'Billed container')
         posted = round(sum(row[7] for row in lines), 2)
+        container_posted = sum(row[7] for row in lines if row[6] == 'Billed container')
+        posted_per_container = container_posted / containers if containers > 0 else None
         actual = benchmark = variance = None
         statuses = ', '.join(dict.fromkeys(row[10] for row in lines))
         is_20ft = re.match(r"^20(?:GP|HC|FT|[\s'’]|$)", size.strip(), re.I)
@@ -143,7 +145,7 @@ def combined_revenue(result):
                     benchmark = unit_rates['Billed tonne'] + unit_rates['Billed container'] / 25
                     variance = actual - benchmark
         output.append([job, warehouse, commodity, account, size, tonnes or None, containers or None,
-                       posted, actual, benchmark, variance, statuses])
+                       posted, actual, benchmark, variance, posted_per_container, statuses])
     return output
 
 
