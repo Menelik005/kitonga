@@ -21,7 +21,6 @@ from pptx import Presentation
 ROOT = Path(__file__).resolve().parent
 REVENUE = {'7100501', '7100300', '7100301'}
 WAREHOUSES = ('TPA', 'AZIMIO', 'MOFED')
-RATE_TEMPLATE = json.loads((ROOT / 'rates.json').read_text())
 BILLING_PATH = Path('/etc/secrets/commodity-billing.csv') if os.environ.get('RENDER') == 'true' else ROOT / 'commodity-billing.csv'
 COMMODITY_ROWS = []
 if BILLING_PATH.is_file():
@@ -35,6 +34,7 @@ def with_bagging_account(rates):
     legacy = ['MOFED', 'SULPHUR', '', 'Bagging labour', 'TZS', 'Bag']
     return [[*row[:2], '6360005', *row[3:]] if row[:6] == legacy else row for row in rates]
 
+RATE_TEMPLATE = with_bagging_account(json.loads((ROOT / 'rates.json').read_text()))
 RATES = RATE_TEMPLATE
 if os.environ.get('RENDER') == 'true' and RATE_SECRET.is_file():
     RATES = with_bagging_account(json.loads(RATE_SECRET.read_text()))
