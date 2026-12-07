@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from collections import defaultdict
 import csv
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -61,7 +62,7 @@ def public_run(result):
         tonnes=FOB_HEADERS.index('Offloaded tonnes')
         report['job_matrix']=[[*row[:column],unit_ratio(row[handling],row[tonnes]),*row[column+1:]]
                               for row in report['job_matrix']]
-    return {**report,'slides':presentation_pages(result)}
+    return {**report,'combined_revenue':combined_revenue(result),'slides':presentation_pages(result)}
 
 SAMPLES = {'gl': '2024todate_GL Reload Tanzania.xlsx', 'fob': '2024todate_FOB Tanzania.xlsx'}
 
@@ -100,10 +101,56 @@ HEADERS = {
 COMMODITY_TABLE = [[row[column] for column in COMMODITY_COLUMNS] for row in COMMODITY_ROWS]
 CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
+COMBINED_REVENUE_HEADERS = [
+    'Job', 'Warehouse', 'Commodity', 'GL', 'Container type', 'Billed tonnes',
+    'Billed containers', 'Posted USD', 'Combined posted USD/t', 'Benchmark USD/t',
+    'Variance USD/t', 'Status',
+]
+
+def combined_revenue(result):
+    groups = defaultdict(list)
+    for index, row in enumerate(result.get('revenue', [])):
+        groups[row[0] or index].append(row)
+    type_col = FOB_HEADERS.index('Container type')
+    sizes = {row[0]: row[type_col] for row in result.get('job_matrix', [])}
+    output = []
+    for lines in groups.values():
+        job = lines[0][0]
+        scopes = {(row[1], row[2], row[3]) for row in lines}
+        warehouse, commodity, account = [', '.join(dict.fromkeys(str(row[col]) for row in lines if row[col])) for col in (1, 2, 3)]
+        size = sizes.get(job, '') or ''
+        tonnes = sum(row[5] or 0 for row in lines if row[6] == 'Billed tonne')
+        containers = sum(row[5] or 0 for row in lines if row[6] == 'Billed container')
+        posted = round(sum(row[7] for row in lines), 2)
+        actual = benchmark = variance = None
+        statuses = ', '.join(dict.fromkeys(row[10] for row in lines))
+        is_20ft = re.match(r"^20(?:GP|HC|FT|[\s'’]|$)", size.strip(), re.I)
+        clean = all(row[6] in ('Billed tonne', 'Billed container') and (row[5] or 0) > 0
+                    and row[7] >= 0 and not re.search(r'accru|revers', row[11], re.I) for row in lines)
+        if len(scopes) == 1 and account == '7100501' and tonnes > 0 and containers > 0 and clean:
+            actual = posted / tonnes
+            if is_20ft:
+                unit_rates = {}
+                for unit in ('Billed tonne', 'Billed container'):
+                    applicable = [(scope, rate) for site, scope, code, charge, currency, basis, rate in result.get('rates', [])
+                                  if site == warehouse and code == account and charge == 'FOB handling'
+                                  and currency == 'USD' and basis == unit and scope in (commodity, 'All')]
+                    specific = [rate for scope, rate in applicable if scope == commodity]
+                    selected = specific or [rate for _, rate in applicable]
+                    if len(selected) == 1 and selected[0] is not None:
+                        unit_rates[unit] = selected[0]
+                if len(unit_rates) == 2:
+                    benchmark = unit_rates['Billed tonne'] + unit_rates['Billed container'] / 25
+                    variance = actual - benchmark
+        output.append([job, warehouse, commodity, account, size, tonnes or None, containers or None,
+                       posted, actual, benchmark, variance, statuses])
+    return output
+
+
 def excel_report(result):
     book = openpyxl.Workbook()
     book.remove(book.active)
-    names={'job_matrix':'FOB job matrix','cost_gl':'Cost by GL','pnl':'Warehouse P&L','jobs':'FOB jobs','revenue':'Revenue checks','costs':'Cost review','reversals':'Reversals','issues':'Reconciliation','rates':'Rate snapshot','proposed':'Adjustment review','warehouse_issues':'Warehouse exceptions'}
+    names={'job_matrix':'FOB job matrix','cost_gl':'Cost by GL','pnl':'Warehouse P&L','jobs':'FOB jobs','revenue':'Revenue posting lines','combined_revenue':'Revenue checks','costs':'Cost review','reversals':'Reversals','issues':'Reconciliation','rates':'Rate snapshot','proposed':'Adjustment review','warehouse_issues':'Warehouse exceptions'}
     names['gl']='Working GL' if not result['final'] else 'Confirmed GL'
     if result.get('report_end'):
         scope=book.create_sheet('Report scope')
@@ -120,9 +167,9 @@ def excel_report(result):
         for cell in scope[1]:
             cell.font=openpyxl.styles.Font(bold=True,color='FFFFFF')
             cell.fill=openpyxl.styles.PatternFill('solid',fgColor=GRAPHITE)
-    for name, headers in {**HEADERS,'gl':GL_HEADERS}.items():
+    for name, headers in {**HEADERS,'combined_revenue':COMBINED_REVENUE_HEADERS,'gl':GL_HEADERS}.items():
         sheet=book.create_sheet(names[name])
-        rows=result[name]
+        rows=combined_revenue(result) if name=='combined_revenue' else result[name]
         if name=='revenue':
             headers=[*headers[:8], 'Posted USD per unit', 'Expected USD per unit', *headers[8:]]
             rows=([*row[:8], None, None, *row[8:]] for row in rows)
@@ -390,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
         if shared.KEY and route.startswith('/api/'):
             shared.staff(self.shared_token())
         if shared.KEY and route == '/api/shared/config':
-            return self.json(dict(rates=RATES, headers=CLIENT_HEADERS, fob_groups=FOB_GROUPS, samples={}, history=[], commodity_billing=COMMODITY_TABLE))
+            return self.json(dict(rates=RATES, headers={**CLIENT_HEADERS, "combined_revenue": COMBINED_REVENUE_HEADERS}, fob_groups=FOB_GROUPS, samples={}, history=[], commodity_billing=COMMODITY_TABLE))
         if shared.KEY and route == '/api/shared/month':
             query = parse_qs(urlsplit(self.path).query)
             period = query.get('period', [''])[0]
@@ -399,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                 revision['payload']['rates'] = with_bagging_account(revision['payload']['rates'])
             return self.json(state)
         if route=='/api/config':
-            return self.json(dict(rates=RATES,headers=CLIENT_HEADERS,fob_groups=FOB_GROUPS,samples=SAMPLES,history=[name for name,_ in archived_sources()],commodity_billing=COMMODITY_TABLE))
+            return self.json(dict(rates=RATES,headers={**CLIENT_HEADERS, "combined_revenue": COMBINED_REVENUE_HEADERS},fob_groups=FOB_GROUPS,samples=SAMPLES,history=[name for name,_ in archived_sources()],commodity_billing=COMMODITY_TABLE))
         match=re.fullmatch(r'/api/runs/([a-f0-9]{32})',route)
         if match:
             result=self.load_run(match[1])

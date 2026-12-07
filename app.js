@@ -283,7 +283,7 @@ function reportPreview(mode){
     ? `${result.partial_period?'Partial period':'Full month'} · ${result.report_start} to ${result.report_end}`
     : `Latest posting · ${result.through}`;
   const pending=result.warehouse_issues.filter(row=>!row[6]).length;
-  const sheets={pnl:'Warehouse P&L',cost_gl:'Cost by GL',job_matrix:'FOB job matrix',jobs:'FOB jobs',revenue:'Revenue checks',costs:'Cost review',reversals:'Reversals',warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',proposed:'Adjustment review',rates:'Rate snapshot'};
+  const sheets={pnl:'Warehouse P&L',cost_gl:'Cost by GL',job_matrix:'FOB job matrix',jobs:'FOB jobs',combined_revenue:'Revenue checks',revenue:'Revenue posting lines',costs:'Cost review',reversals:'Reversals',warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',proposed:'Adjustment review',rates:'Rate snapshot'};
   let content,links;
   if(formatInView==='excel'){
     content=`<label class="preview-sheet" for="preview-sheet">Worksheet <select id="preview-sheet">
@@ -359,7 +359,7 @@ function render() {
       +note('Revenue checks use the commodity billing type when the FOB quantity does not match a billing unit and a corresponding USD rate is configured.')
       +(rows.length?table('commodity_billing',rows):note('The commodity billing list has not been configured.'));
   } else if(tab==='Reconciliation'){
-    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
+    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',combined_revenue:'Revenue rates',revenue:'Revenue posting lines',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
       +`<div class="controls">${Object.entries(views).map(([key,label])=>{
         const count=runData?.[key]?.length;
@@ -376,6 +376,7 @@ function render() {
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
+      +(view==='combined_revenue' ? note('The 20-ft benchmark adds the saved USD per tonne rate to the saved USD per container rate divided by 25 tonnes. Combined posted USD/t divides both posted charges by actual billed tonnes. The benchmark is shown for confirmed 20-ft jobs with both charges and both rates.')+`<div class="controls"><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
   } else if(tab==='FOB jobs'){
