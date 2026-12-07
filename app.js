@@ -371,10 +371,11 @@ function render() {
         <label class="import-fixes" for="import-fixes">Import fixes <input id="import-fixes" type="file" accept=".xlsx"></label>
         <button type="button" class="primary" data-action="recheck">Apply assignments</button></div></section>` : '')
       +(runData && !runData.final && period.value>='2026-11' && view==='proposed' ? `<section class="panel">
-        <h2>Accrual journal</h2><p>Enter approved USD amounts in the table. Positive amounts accrue cost. Negative amounts reverse cost. The offset is account 4050002.</p>
+        <h2>Accrual journal</h2><p>Fill suggested amounts for the visible rows, then review or edit Approved USD before downloading. Positive amounts accrue cost. Negative amounts reverse cost. The offset is account 4050002.</p>
         <div class="controls"><label>Posting date <input type="date" required data-journal-field="date" value="${esc(journalDraft.date)}"></label>
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
+        <button type="button" class="secondary" data-action="fill-journal">Fill suggested amounts</button>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
       +(view==='combined_revenue' ? note('The benchmark adds the saved USD per tonne rate to the saved USD per container rate divided by 25 tonnes. Tonne-billed jobs show USD/t, including both charges on combined FOB jobs. Container-only jobs show USD/container. The combined tonne benchmark applies to eligible 20-ft and 40-ft general-purpose jobs.')+`<div class="controls"><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
@@ -547,6 +548,21 @@ document.addEventListener('click',event=>{
     selectRateRevision(value.id);
     status.textContent='Rate revision saved. Refresh the preview to apply it.';
   });
+  if(b.dataset.action==='fill-journal'){
+    let filled=0;
+    for(const node of page.querySelectorAll('tbody tr[data-row]:not([hidden])')){
+      const row=activeTable.rows[Number(node.dataset.row)];
+      const [job,,,account,,,suggestion]=row;
+      const key=`${job}|${account}`;
+      if(!/^63\d{5}$/.test(account) || !Number.isFinite(suggestion) || suggestion===0 ||
+         Object.hasOwn(journalDraft.amounts,key))continue;
+      journalDraft.amounts[key]=String(suggestion);
+      filled++;
+    }
+    render();
+    status.textContent=filled ? `Filled ${filled} visible adjustment rows. Review Approved USD before downloading.`
+      : 'No blank approved amounts with a suggestion in the visible rows.';
+  }
   if(b.dataset.action==='journal'){
     for(const field of page.querySelectorAll('[data-journal-field]')){
       if(!field.reportValidity())return;
