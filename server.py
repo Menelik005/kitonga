@@ -103,8 +103,8 @@ CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
 COMBINED_REVENUE_HEADERS = [
     'Job', 'Warehouse', 'Commodity', 'GL', 'Container type', 'Billed tonnes',
-    'Billed containers', 'Posted USD', 'Posted USD/t', 'Benchmark USD/t',
-    'Variance USD/t', 'Posted USD/container', 'Status',
+    'Billed containers', 'Posted USD', 'Posted USD/t', 'Posted USD/container',
+    'Benchmark USD/t', 'Variance USD/t', 'Expected USD/container', 'Variance USD/container', 'Status',
 ]
 
 def combined_revenue(result):
@@ -122,8 +122,13 @@ def combined_revenue(result):
         tonnes = sum(row[5] or 0 for row in lines if row[6] == 'Billed tonne')
         containers = sum(row[5] or 0 for row in lines if row[6] == 'Billed container')
         posted = round(sum(row[7] for row in lines), 2)
-        container_posted = sum(row[7] for row in lines if row[6] == 'Billed container')
+        container_lines = [row for row in lines if row[6] == 'Billed container']
+        container_posted = sum(row[7] for row in container_lines)
         posted_per_container = container_posted / containers if containers > 0 else None
+        expected_per_container = None
+        if containers > 0 and all(row[8] is not None and (row[5] or 0) > 0 for row in container_lines):
+            expected_per_container = sum(row[8] for row in container_lines) / containers
+        container_variance = posted_per_container - expected_per_container if expected_per_container is not None else None
         actual = benchmark = variance = None
         statuses = ', '.join(dict.fromkeys(row[10] for row in lines))
         has_benchmark_size = re.match(r"^(?:20(?:GP|HC|FT|[\s'’]|$)|40GP\b)", size.strip(), re.I)
@@ -146,7 +151,8 @@ def combined_revenue(result):
                     benchmark = unit_rates['Billed tonne'] + unit_rates['Billed container'] / 25
                     variance = actual - benchmark
         output.append([job, warehouse, commodity, account, size, tonnes or None, containers or None,
-                       posted, actual, benchmark, variance, posted_per_container, statuses])
+                       posted, actual, posted_per_container, benchmark, variance, expected_per_container,
+                       container_variance, statuses])
     return output
 
 
