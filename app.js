@@ -154,12 +154,23 @@ let activeTable;
 function table(key, rows, editable = false) {
   const journal = key==='proposed' && tab==='Reconciliation' && runData && !runData.final && period.value>='2026-11';
   if(journal) rows=rows.map(row=>[...row,journalDraft.amounts[`${row[0]}|${row[3]}`]??'']);
-  const headers = journal ? [...config.headers[key],'Approved USD'] : config.headers[key];
+  const revenue = key==='revenue';
+  if(revenue) rows=rows.map(row=>{
+    const quantity=row[5];
+    const perUnit=total=>quantity && Number.isFinite(total) ? total/quantity : null;
+    return [...row, perUnit(row[7]), perUnit(row[8])];
+  });
+  const headers = journal ? [...config.headers[key],'Approved USD'] :
+    revenue ? [...config.headers[key],'Posted USD per unit','Expected USD per unit'] : config.headers[key];
   const prefs = tablePrefs.get(key) ?? {filters:{}, query:'', sort:-1, direction:1};
   tablePrefs.set(key,prefs);
   activeTable = {rows,headers,prefs};
   const columnOrder=headers.map((_,index)=>index);
   if(key==='warehouse_issues')columnOrder.unshift(columnOrder.pop());
+  if(revenue){
+    const [postedRate,expectedRate]=columnOrder.splice(-2);
+    columnOrder.splice(8,0,postedRate,expectedRate);
+  }
   const body = rows.map((row,index) => `<tr data-row="${index}">${columnOrder.map(col=>{const v=row[col]; return `<td data-column="${col}">${editable && col===6
     ? `<input type="number" min="0" step="any" data-rate="${index}" aria-label="${esc(row.slice(0,6).join(' '))}" value="${esc(v)}" placeholder="Pending">`
     : key==='warehouse_issues' && col===6 && tab==='Reconciliation'
@@ -365,7 +376,7 @@ function render() {
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
-      +(view==='revenue' ? `<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
+      +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')
