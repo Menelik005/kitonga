@@ -126,12 +126,12 @@ def combined_revenue(result):
         posted_per_container = container_posted / containers if containers > 0 else None
         actual = benchmark = variance = None
         statuses = ', '.join(dict.fromkeys(row[10] for row in lines))
-        is_20ft = re.match(r"^20(?:GP|HC|FT|[\s'’]|$)", size.strip(), re.I)
+        has_benchmark_size = re.match(r"^(?:20(?:GP|HC|FT|[\s'’]|$)|40GP\b)", size.strip(), re.I)
         clean = all(row[6] in ('Billed tonne', 'Billed container') and (row[5] or 0) > 0
                     and row[7] >= 0 and not re.search(r'accru|revers', row[11], re.I) for row in lines)
         if len(scopes) == 1 and account == '7100501' and tonnes > 0 and containers > 0 and clean:
             actual = posted / tonnes
-            if is_20ft:
+            if has_benchmark_size:
                 unit_rates = {}
                 for unit in ('Billed tonne', 'Billed container'):
                     applicable = [(scope, rate) for site, scope, code, charge, currency, basis, rate in result.get('rates', [])
