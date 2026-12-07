@@ -103,7 +103,7 @@ CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
 COMBINED_REVENUE_HEADERS = [
     'Job', 'Warehouse', 'Commodity', 'GL', 'Container type', 'Billed tonnes',
-    'Billed containers', 'Posted USD', 'Combined posted USD/t', 'Benchmark USD/t',
+    'Billed containers', 'Posted USD', 'Posted USD/t', 'Benchmark USD/t',
     'Variance USD/t', 'Posted USD/container', 'Status',
 ]
 
@@ -129,8 +129,9 @@ def combined_revenue(result):
         has_benchmark_size = re.match(r"^(?:20(?:GP|HC|FT|[\s'’]|$)|40GP\b)", size.strip(), re.I)
         clean = all(row[6] in ('Billed tonne', 'Billed container') and (row[5] or 0) > 0
                     and row[7] >= 0 and not re.search(r'accru|revers', row[11], re.I) for row in lines)
-        if len(scopes) == 1 and account == '7100501' and tonnes > 0 and containers > 0 and clean:
+        if clean and tonnes > 0 and (not containers or (len(scopes) == 1 and account == '7100501')):
             actual = posted / tonnes
+        if actual is not None and account == '7100501' and containers > 0:
             if has_benchmark_size:
                 unit_rates = {}
                 for unit in ('Billed tonne', 'Billed container'):
