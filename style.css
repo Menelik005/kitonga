@@ -189,3 +189,7 @@ header{flex-wrap:wrap}
 .fob-workbook-table .fob-column-groups th:nth-child(3){background:#554970}
 .fob-workbook-table td:nth-child(n+14):nth-child(-n+43){text-align:right;font-variant-numeric:tabular-nums}
 .fob-layout-bar{margin-top:0}
+
+.revenue-table td { vertical-align: top; }
+.revenue-charge { height: 1.6em; white-space: nowrap; }
+.revenue-charge + .revenue-charge { border-top: 1px solid #e0e8e3; }

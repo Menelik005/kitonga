@@ -164,14 +164,29 @@ function table(key, rows, editable = false) {
     revenue ? [...config.headers[key],'Posted USD per unit','Expected USD per unit'] : config.headers[key];
   const prefs = tablePrefs.get(key) ?? {filters:{}, query:'', sort:-1, direction:1};
   tablePrefs.set(key,prefs);
-  activeTable = {rows,headers,prefs};
+  const grouped = new Map();
+  if(revenue) rows.forEach((row,index)=>{
+    const job=row[0] || Symbol();
+    if(!grouped.has(job))grouped.set(job,[]);
+    grouped.get(job).push(index);
+  });
+  const groups = revenue ? [...grouped.values()] : null;
+  activeTable = {rows,headers,prefs,groups};
   const columnOrder=headers.map((_,index)=>index);
   if(key==='warehouse_issues')columnOrder.unshift(columnOrder.pop());
   if(revenue){
     const [postedRate,expectedRate]=columnOrder.splice(-2);
     columnOrder.splice(8,0,postedRate,expectedRate);
   }
-  const body = rows.map((row,index) => `<tr data-row="${index}">${columnOrder.map(col=>{const v=row[col]; return `<td data-column="${col}">${editable && col===6
+  const body = revenue ? groups.map((indices,index)=>`<tr data-row="${index}">${columnOrder.map(col=>{
+    const value=rows[indices[0]][col];
+    const lines=col===0 ? esc(value||'Unassigned') : indices.map(i=>{
+      const raw=rows[i][col];
+      const label=typeof raw==='number'?amount(raw):raw||'—';
+      return `<div class="revenue-charge" title="${esc(label)}">${esc(label)}</div>`;
+    }).join('');
+    return `<td data-column="${col}">${lines}</td>`;
+  }).join('')}</tr>`).join('') : rows.map((row,index) => `<tr data-row="${index}">${columnOrder.map(col=>{const v=row[col]; return `<td data-column="${col}">${editable && col===6
     ? `<input type="number" min="0" step="any" data-rate="${index}" aria-label="${esc(row.slice(0,6).join(' '))}" value="${esc(v)}" placeholder="Pending">`
     : key==='warehouse_issues' && col===6 && tab==='Reconciliation'
       ? `<select data-assignment="${esc(row[7])}" aria-label="Assign warehouse for ${esc(row[2] || row[1])} on ${esc(row[0])}"><option value="">Unassigned</option>${['TPA','AZIMIO','MOFED'].map(site=>`<option ${(warehouseAssignments[period.value]?.[row[7]]??v)===site?'selected':''}>${site}</option>`).join('')}</select>`
@@ -200,7 +215,7 @@ function table(key, rows, editable = false) {
     <button type="button" class="secondary" data-clear-filter>Clear filters</button>
     <span id="row-count" class="small" role="status"></span>
     ${editable?`<button type="button" class="rate-pending" data-rate-pending aria-pressed="${prefs.rateType==='pending'}">${rows.filter(row=>row[6]===null).length} need confirmation</button>`:''}</div>
-    <div class="scroll ${editable?'rates-table':key==='warehouse_issues'?'warehouse-table':key==='job_matrix'?'fob-workbook-table':''}" tabindex="0" role="region" aria-label="${key==='warehouse_issues'?'Warehouse exceptions':esc(key)}">
+    <div class="scroll ${editable?'rates-table':revenue?'revenue-table':key==='warehouse_issues'?'warehouse-table':key==='job_matrix'?'fob-workbook-table':''}" tabindex="0" role="region" aria-label="${key==='warehouse_issues'?'Warehouse exceptions':esc(key)}">
     <table><thead>${key==='job_matrix'&&config.fob_groups?`<tr class="fob-column-groups">${config.fob_groups.map(([label,cols])=>`<th scope="colgroup" colspan="${cols.length}">${esc(label)}</th>`).join('')}</tr>`:''}<tr>${columnOrder.map(col=>`<th scope="col" data-column="${col}"><button type="button" data-sort="${col}">${esc(headers[col])}<span aria-hidden="true"></span></button></th>`).join('')}</tr></thead>
     <tbody>${body}</tbody></table></div><p id="empty-table" class="note" hidden>No rows match these filters.</p>`;
 }
@@ -226,20 +241,21 @@ function syncRateFilters(rows,prefs){
 function refreshTable(reorder = false) {
   const tbody = select('.scroll tbody');
   if (!tbody || !activeTable) return;
-  const {rows,prefs} = activeTable;
+  const {rows,prefs,groups} = activeTable;
   const nodes = [...tbody.rows];
   const query = prefs.query.trim().toLocaleLowerCase();
   if(select('#rate-type'))syncRateFilters(rows,prefs);
   const filters=Object.entries(prefs.filters);
+  const rowsFor = node => groups ? groups[Number(node.dataset.row)].map(i=>rows[i]) : [rows[Number(node.dataset.row)]];
+  const matches = row => matchesRateType(row,prefs.rateType) && filters.every(([col,value])=>String(row[col] ?? '')===value)
+    && row.slice(0,activeTable.headers.length).some(v=>String(v ?? '').toLocaleLowerCase().includes(query));
   let count = 0;
   for (const node of nodes) {
-    const row = rows[Number(node.dataset.row)];
-    node.hidden = !matchesRateType(row,prefs.rateType) || !filters.every(([col,value])=>String(row[col] ?? '')===value)
-      || !row.slice(0,activeTable.headers.length).some(v=>String(v ?? '').toLocaleLowerCase().includes(query));
+    node.hidden = !rowsFor(node).some(matches);
     if (!node.hidden) count++;
   }
   if (reorder && prefs.sort >= 0) {
-    const value = node => rows[Number(node.dataset.row)][prefs.sort];
+    const value = node => rowsFor(node)[0][prefs.sort];
     nodes.sort((a,b)=>{
       const x=value(a), y=value(b);
       if (x==null || y==null) return x==null ? (y==null ? 0 : 1) : -1;
@@ -253,7 +269,7 @@ function refreshTable(reorder = false) {
     else th.removeAttribute('aria-sort');
   }
   select('#empty-table').hidden=count>0;
-  select('#row-count').textContent = `${count.toLocaleString()} of ${rows.length.toLocaleString()} rows`;
+  select('#row-count').textContent = `${count.toLocaleString()} of ${(groups?.length??rows.length).toLocaleString()} ${groups?'jobs':'rows'}`;
 }
 function upload(slot,title,description) {
   return `<section class="panel upload"><div><h2>${esc(title)}</h2><p>${esc(description)}</p>${labels[slot]?`<strong>${esc(labels[slot])}</strong>`:''}</div><label for="upload-${slot}">Choose .xlsx file</label><input id="upload-${slot}" name="${slot}" type="file" data-upload="${slot}" accept=".xlsx"></section>`;
@@ -362,7 +378,9 @@ function render() {
     const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
       +`<div class="controls">${Object.entries(views).map(([key,label])=>{
-        const count=runData?.[key]?.length;
+        const count=key==='revenue' && runData?.revenue
+          ? new Set(runData.revenue.map((row,index)=>row[0]||index)).size
+          : runData?.[key]?.length;
         return `<button class="${key===view?'primary':'secondary'}" data-view="${key}">${label}${count===undefined?'':` · ${count}`}</button>`;
       }).join('')}</div>`
       +(runData && view==='warehouse_issues' ? `<section class="panel warehouse-actions">
@@ -376,7 +394,7 @@ function render() {
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
-      +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
+      +(view==='revenue' ? note('Each job appears once, with its individual charges aligned across the columns. Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')

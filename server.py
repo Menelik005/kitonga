@@ -100,6 +100,23 @@ HEADERS = {
 COMMODITY_TABLE = [[row[column] for column in COMMODITY_COLUMNS] for row in COMMODITY_ROWS]
 CLIENT_HEADERS = {**HEADERS, "commodity_billing": list(COMMODITY_COLUMNS)}
 
+def revenue_export_rows(rows):
+    groups = {}
+    for index, row in enumerate(rows):
+        quantity = row[5]
+        posted_rate = row[7] / quantity if quantity and row[7] is not None else None
+        expected_rate = row[8] / quantity if quantity and row[8] is not None else None
+        groups.setdefault(row[0] or index, []).append([*row[:8], posted_rate, expected_rate, *row[8:]])
+    for charges in groups.values():
+        if len(charges) == 1:
+            yield charges[0]
+        else:
+            yield [charges[0][0], *[
+                '\n'.join('—' if value is None or value == '' else display_amount(value) if isinstance(value, (int, float)) else str(value) for value in column)
+                for column in list(zip(*charges))[1:]
+            ]]
+
+
 def excel_report(result):
     book = openpyxl.Workbook()
     book.remove(book.active)
@@ -122,12 +139,22 @@ def excel_report(result):
             cell.fill=openpyxl.styles.PatternFill('solid',fgColor=GRAPHITE)
     for name, headers in {**HEADERS,'gl':GL_HEADERS}.items():
         sheet=book.create_sheet(names[name])
+        rows=result[name]
+        if name=='revenue':
+            headers=[*headers[:8], 'Posted USD per unit', 'Expected USD per unit', *headers[8:]]
+            rows=revenue_export_rows(rows)
         sheet.append(headers)
-        for index, row in enumerate(result[name],2):
+        for index, row in enumerate(rows,2):
             sheet.append(row[:len(headers)])
             for cell in sheet[index]:
                 if cell.data_type=='f':
                     cell.data_type='s'
+            if name=='revenue':
+                height = max((str(value).count('\n') for value in row), default=0) + 1
+                if height > 1:
+                    sheet.row_dimensions[index].height = min(409, 16 * height)
+                    for cell in sheet[index]:
+                        cell.alignment=openpyxl.styles.Alignment(vertical='top', wrap_text=True)
             if name=='pnl':
                 sheet[f'E{index}']=f'=B{index}-C{index}-D{index}'
             if name=='job_matrix':
