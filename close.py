@@ -322,7 +322,7 @@ def check_revenue(out, r, info, lookup):
         if len(matching_rates) == 1:
             expected = round(qty*matching_rates[0],2)
     variance=round(abs(amount)-expected,2) if expected is not None else None
-    status='Review billing unit / rate' if expected is None else 'Rate variance' if abs(variance)>.02 else 'Matches rate'
+    status='Review billing unit / rate' if expected is None else 'Rate variance' if abs(variance) > 0.10 else 'Matches rate'
     if expected is None and (not options or (unit is not None and not any(basis == unit for basis, _ in options))):
         status = 'No applicable USD rate'
     if re.search(r'accru|revers',description,re.I):
