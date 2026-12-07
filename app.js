@@ -375,7 +375,9 @@ function render() {
         <div class="controls"><label>Posting date <input type="date" required data-journal-field="date" value="${esc(journalDraft.date)}"></label>
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
-        <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
+        <button type="button" class="primary" data-action="journal">Download journal CSV</button>
+        <label>Reversal date <input type="date" required data-journal-field="reversal_date" min="${nextMonthStart(period.value)}" value="${esc(journalDraft.reversal_date ?? nextMonthStart(period.value))}"></label>
+        <button type="button" class="secondary" data-action="reversal-journal">Download reversal CSV</button></div></section>` : '')
       +(view==='combined_revenue' ? note('The benchmark adds the saved USD per tonne rate to the saved USD per container rate divided by 25 tonnes. Tonne-billed jobs show USD/t, including both charges on combined FOB jobs. Container-only jobs show USD/container. The combined tonne benchmark applies to eligible 20-ft and 40-ft general-purpose jobs.')+`<div class="controls"><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
@@ -432,6 +434,10 @@ function stageAssignments(choices){
   renderLivePreview();
   saveClose();
 }
+function nextMonthStart(month){
+  const [year,number]=month.split('-').map(Number);
+  return new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
+}
 function visibleJournalAmounts(rows, nodes, overrides){
   const amounts={};
   for(const node of nodes){
@@ -444,16 +450,16 @@ function visibleJournalAmounts(rows, nodes, overrides){
   }
   return amounts;
 }
-async function downloadJournal(){
+async function downloadJournal(reversal, reversalDate){
   const nodes=page.querySelectorAll('tbody tr[data-row]:not([hidden])');
   const amounts=visibleJournalAmounts(activeTable.rows,nodes,journalDraft.amounts);
   if(!Object.keys(amounts).length)throw new Error('No journal amounts to download for the visible rows.');
   const file=await fetch(`/api/journal/${reviewId}`,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...journalDraft,amounts})
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...journalDraft,amounts,reversal,reversal_date:reversalDate})
   });
   if(!file.ok)await response(file);
-  download(await file.blob(),`UploadGeneralLedger_${period.value}.csv`);
-  status.textContent='Balanced accrual journal downloaded.';
+  download(await file.blob(),`UploadGeneralLedger_${reversal ? reversalDate+'_Reversal' : period.value}.csv`);
+  status.textContent=reversal?'Balanced reversal journal downloaded.':'Balanced accrual journal downloaded.';
 }
 function download(blob,name){
   const url=URL.createObjectURL(blob);
@@ -562,11 +568,13 @@ document.addEventListener('click',event=>{
     selectRateRevision(value.id);
     status.textContent='Rate revision saved. Refresh the preview to apply it.';
   });
-  if(b.dataset.action==='journal'){
-    for(const field of page.querySelectorAll('[data-journal-field]')){
+  if(['journal','reversal-journal'].includes(b.dataset.action)){
+    const reversal=b.dataset.action==='reversal-journal';
+    const dateField=page.querySelector(`[data-journal-field="${reversal?'reversal_date':'date'}"]`);
+    for(const field of [dateField,...page.querySelectorAll('[data-journal-field="bc1"],[data-journal-field="bc2"]')]){
       if(!field.reportValidity())return;
     }
-    perform('Preparing the accrual journal…',downloadJournal);
+    perform(reversal?'Preparing the reversal journal…':'Preparing the accrual journal…',()=>downloadJournal(reversal,dateField.value));
   }
   if(b.dataset.action==='export-fixes')perform('Preparing the fixes workbook…',exportFixes);
   if(b.dataset.action==='recheck')perform('Applying warehouse assignments…',()=>execute(false,'Reconciliation'));

@@ -333,8 +333,14 @@ def positive_rate(value):
     raise ValueError('Enter positive exchange rates for BC1 and BC2.')
 
 def journal_csv(result, payload):
-    posting=date.fromisoformat(payload.get('date') or '')
-    if posting.isoformat()[:7]!=result['month']:
+    reversal = payload.get('reversal') is True
+    try:
+        posting = date.fromisoformat(payload.get('reversal_date' if reversal else 'date') or '')
+    except (TypeError, ValueError):
+        raise ValueError('Enter a valid reversal date.' if reversal else 'Enter a valid posting date.') from None
+    if reversal and posting.isoformat()[:7] <= result['month']:
+        raise ValueError('The reversal date must be after the selected close month.')
+    if not reversal and posting.isoformat()[:7] != result['month']:
         raise ValueError('The posting date must be within the selected close month.')
     bc1=positive_rate(payload.get('bc1'))
     bc2=positive_rate(payload.get('bc2'))
@@ -357,7 +363,9 @@ def journal_csv(result, payload):
             raise ValueError(f'{job} needs a nonzero USD amount with at most two decimal places.') from None
         absolute=format(abs(value),'.2f')
         description=f'{"Accrued" if value>0 else "Reverse accrued"} logistics expense - {result["month"]}'
-        for gl, is_debit in ((account,value>0),('4050002',value<0)):
+        if reversal:
+            description = f'Reversal of accrual journal - {result["month"]}'
+        for gl, is_debit in ((account, (value > 0) != reversal), ('4050002', (value < 0) != reversal)):
             writer.writerow([gl,'',absolute if is_debit else '0', '0' if is_debit else absolute,
                              'USD',bc1,bc2,description,'','','','','','',job,'',
                              f'{posting.month}/{posting.day}/{posting.year}','',''])
