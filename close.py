@@ -302,21 +302,26 @@ def check_revenue(out, r, info, lookup):
             unit = 'Billed tonne'
             qty = num(match[1])
             expected = round(qty*options[0][1]*(int(stage[1])/100 if stage else 1),2)
-    elif len(options)==1 and qty:
-        unit, rate = options[0]
-        expected = round(qty*rate,2)
-    elif options and qty:
+    elif qty and qty > 0:
         tonnes, containers = info[3:5] if info else (None, None)
-        candidates = [(unit,rate) for unit,rate in options if (unit=='Billed container' and qty==containers) or (unit=='Billed tonne' and qty>0 and tonnes is not None and abs(qty-tonnes)<=max(1,tonnes*.02))]
-        if not candidates and qty > 0:
-            default_unit = BILLING_UNITS.get(COMMODITY_BILLING.get(' '.join(product.split()).upper()))
-            candidates = [(unit, rate) for unit, rate in options if unit == default_unit]
-        if len(candidates)==1:
-            unit, rate=candidates[0]
-            expected=round(qty*rate,2)
+        matches = []
+        explicit_containers = re.search(r'(?<![\d.])(\d+)\s*(?:[x×*]\s*(?:20|40|45)\s*(?:FT|FEET|FOOT)\b|CONTAINERS?\b)', description, re.I)
+        if qty == containers or (explicit_containers and qty == int(explicit_containers[1])):
+            matches.append('Billed container')
+        if tonnes and abs(qty-tonnes) <= max(1, tonnes*.02):
+            matches.append('Billed tonne')
+        if len(matches) == 1:
+            unit = matches[0]
+        elif not matches:
+            unit = BILLING_UNITS.get(COMMODITY_BILLING.get(' '.join(product.split()).upper()))
+            if unit is None and len(options) == 1:
+                unit = options[0][0]
+        matching_rates = [rate for basis, rate in options if basis == unit]
+        if len(matching_rates) == 1:
+            expected = round(qty*matching_rates[0],2)
     variance=round(abs(amount)-expected,2) if expected is not None else None
     status='Review billing unit / rate' if expected is None else 'Rate variance' if abs(variance)>.02 else 'Matches rate'
-    if expected is None and not options:
+    if expected is None and (not options or (unit is not None and not any(basis == unit for basis, _ in options))):
         status = 'No applicable USD rate'
     if re.search(r'accru|revers',description,re.I):
         status='Journal or reversal. Review separately.'
