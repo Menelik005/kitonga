@@ -48,7 +48,7 @@ if(sharedMode){
     }
   });
 }
-const tabs = ['FOB jobs','PowerPoint','Rates','Reconciliation','Warehouse P&L','Cost by GL','Final reports'];
+const tabs = ['FOB jobs','PowerPoint','Rates','Commodity billing','Reconciliation','Warehouse P&L','Cost by GL','Final reports'];
 let fobView='job_matrix';
 let tab = 'FOB jobs', view = 'warehouse_issues', runData, reviewId, workingId, finalId, busy = false, confirmed = false, finalReportEnd = '';
 const files = {};
@@ -67,7 +67,8 @@ const route=new URLSearchParams(location.hash.slice(1));
 const activeTab=route.get('tab')??saved.tab;
 const activeView=route.get('view')??saved.view;
 if(tabs.includes(activeTab))tab=activeTab;
-if(Object.hasOwn(config.headers,activeView))view=activeView;
+if(tab==='Reconciliation' && route.get('view')==='commodity_billing')tab='Commodity billing';
+if(activeView!=='commodity_billing' && Object.hasOwn(config.headers,activeView))view=activeView;
 Object.assign(files,saved.files);
 Object.assign(labels,saved.labels);
 ({reviewId,workingId,finalId}=saved);
@@ -339,12 +340,16 @@ function render() {
       +(runData?reportPreview('powerpoint'):note('Upload the current-month GL to prepare the slides.'));
   } else if(tab==='Rates'){
     page.innerHTML=title('Rates',`Edit rates for ${period.value}. The next close run uses the saved rates for this month.`)+(sharedMode?sharedRateControls():'')+table('rates',rates(),true);
+  } else if(tab==='Commodity billing'){
+    const rows=config.commodity_billing??[];
+    page.innerHTML=title('Commodity billing','These billing rules apply across close periods.')
+      +note('Revenue checks use the commodity billing type when the FOB quantity does not match a billing unit and a corresponding USD rate is configured.')
+      +(rows.length?table('commodity_billing',rows):note('The commodity billing list has not been configured.'));
   } else if(tab==='Reconciliation'){
-    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',commodity_billing:'Commodity billing',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
-    const commodityRows=config.commodity_billing??[];
+    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',revenue:'Revenue rates',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
       +`<div class="controls">${Object.entries(views).map(([key,label])=>{
-        const count=key==='commodity_billing'?commodityRows.length:runData?.[key]?.length;
+        const count=runData?.[key]?.length;
         return `<button class="${key===view?'primary':'secondary'}" data-view="${key}">${label}${count===undefined?'':` · ${count}`}</button>`;
       }).join('')}</div>`
       +(runData && view==='warehouse_issues' ? `<section class="panel warehouse-actions">
@@ -358,11 +363,8 @@ function render() {
         <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
         <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
         <button type="button" class="primary" data-action="journal">Download journal CSV</button></div></section>` : '')
-      +(view==='commodity_billing'
-        ? note('The commodity billing type is used when the FOB quantity does not match a billing unit and a corresponding USD rate is configured.')
-          +(commodityRows.length?table(view,commodityRows):note('The commodity billing list has not been configured.'))
-        : (view==='revenue' ? `<div class="controls"><button class="secondary" data-view="commodity_billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
-          +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.')));
+      +(view==='revenue' ? `<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
+      +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')
       +(period.value<'2026-11'?note('Historical preview. Adjustments and final closes start in November 2026.'):'')
