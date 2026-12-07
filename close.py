@@ -295,24 +295,26 @@ def check_revenue(out, r, info, lookup):
     day,account,job,site,product,qty,amount,description,*_ = r
     options = [(unit,rate) for scope,_,currency,unit,rate in lookup[site,account] if scope in (product,'All') and rate is not None and currency=='USD']
     unit = expected = None
-    if account=='7100301' and product=='SULPHUR' and options:
-        match=re.search(r'([\d,.]+)\s*(?:MT|TONNES?)\b',description,re.I)
-        stage=re.search(r'(80|20|100)\s*%',description)
-        if match:
-            unit = 'Billed tonne'
-            qty = num(match[1])
-            expected = round(qty*options[0][1]*(int(stage[1])/100 if stage else 1),2)
-    elif qty and qty > 0:
+    sulphur_import = account == '7100301' and product == 'SULPHUR'
+    sulphur_tonnes = re.search(r'([\d,.]+)\s*(?:MT|TONS?|TONNES?)\b', description, re.I) if sulphur_import else None
+    explicit_containers = re.search(r'(?<![\d.])(\d+)\s*(?:[x×*]\s*(?:20|40|45)\s*(?:FT|FEET|FOOT)\b|CONTAINERS?\b)', description, re.I)
+    if sulphur_tonnes and not explicit_containers:
+        unit = 'Billed tonne'
+        qty = num(sulphur_tonnes[1])
+        tonne_rates = [rate for basis, rate in options if basis == unit]
+        stage = re.search(r'(80|20|100)\s*%', description)
+        if qty is not None and len(tonne_rates) == 1:
+            expected = round(qty * tonne_rates[0] * (int(stage[1])/100 if stage else 1), 2)
+    elif qty and qty > 0 and (not sulphur_import or explicit_containers):
         tonnes, containers = info[3:5] if info else (None, None)
         matches = []
-        explicit_containers = re.search(r'(?<![\d.])(\d+)\s*(?:[x×*]\s*(?:20|40|45)\s*(?:FT|FEET|FOOT)\b|CONTAINERS?\b)', description, re.I)
         if qty == containers or (explicit_containers and qty == int(explicit_containers[1])):
             matches.append('Billed container')
-        if tonnes and abs(qty-tonnes) <= max(1, tonnes*.02):
+        if tonnes and not (sulphur_import and explicit_containers) and abs(qty-tonnes) <= max(1, tonnes*.02):
             matches.append('Billed tonne')
         if len(matches) == 1:
             unit = matches[0]
-        elif not matches:
+        elif not matches and not sulphur_import:
             unit = BILLING_UNITS.get(COMMODITY_BILLING.get(' '.join(product.split()).upper()))
             if unit is None and len(options) == 1:
                 unit = options[0][0]
