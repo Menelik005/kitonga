@@ -24,7 +24,7 @@ from historical_report import historical_pages
 from close import ROOT, RATES, read, read_report, run, openpyxl, Presentation, calendar, WAREHOUSES, job_invoice_fields, invoice_fields, assign_warehouses
 
 import shared_close as shared
-from close import COMMODITY_COLUMNS, COMMODITY_ROWS
+from close import COMMODITY_COLUMNS, COMMODITY_ROWS, with_bagging_account
 
 FILES = ROOT / '.local'
 FILES.mkdir(exist_ok=True, mode=0o700)
@@ -387,7 +387,10 @@ class Handler(BaseHTTPRequestHandler):
         if shared.KEY and route == '/api/shared/month':
             query = parse_qs(urlsplit(self.path).query)
             period = query.get('period', [''])[0]
-            return self.json(shared.month_state(self.shared_token(), period))
+            state = shared.month_state(self.shared_token(), period)
+            for revision in state['rates']:
+                revision['payload']['rates'] = with_bagging_account(revision['payload']['rates'])
+            return self.json(state)
         if route=='/api/config':
             return self.json(dict(rates=RATES,headers=CLIENT_HEADERS,fob_groups=FOB_GROUPS,samples=SAMPLES,history=[name for name,_ in archived_sources()],commodity_billing=COMMODITY_TABLE))
         match=re.fullmatch(r'/api/runs/([a-f0-9]{32})',route)
@@ -431,11 +434,12 @@ class Handler(BaseHTTPRequestHandler):
                 month = shared.period_value(payload['month'])
                 rates = payload['rates']
                 if (not isinstance(rates, list) or len(rates) != len(RATES)
-                    or any(not isinstance(row, list) or len(row) != 7 or row[:6] != template[:6]
+                    or any(not isinstance(row, list) or len(row) != 7 or with_bagging_account([row])[0][:6] != template[:6]
                            or (row[6] is not None and (type(row[6]) not in {int, float}
                                or not 0 <= row[6] < float('inf')))
                            for row, template in zip(rates, RATES))):
                     raise ValueError('Invalid rate table.')
+                rates = with_bagging_account(rates)
                 key = uuid.uuid4().hex
                 shared.append(self.shared_token(), key, month, 'rates', {'rates': rates})
                 return self.json({'id': key})

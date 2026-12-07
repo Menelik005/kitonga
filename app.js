@@ -101,6 +101,8 @@ const ratesByMonth = sharedMode ? {} : JSON.parse(localStorage.getItem('rlt-prev
 for(const rows of Object.values(ratesByMonth)){
   const equipment=rows.find(row=>row[0]==='TPA' && row[2]==='6340115' && row[3]==='Lift-on/lift-off' && row[5]==='Container');
   if(equipment)equipment[3]='Equipment TPA';
+  const bagging=rows.find(row=>row[0]==='MOFED' && row[1]==='SULPHUR' && row[2]==='' && row[3]==='Bagging labour');
+  if(bagging)bagging[2]='6360005';
 }
 if(!sharedMode)localStorage.setItem('rlt-preview-rates',JSON.stringify(ratesByMonth));
 const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

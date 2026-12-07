@@ -31,9 +31,13 @@ COMMODITY_BILLING = {row['Commodity']: row['Billing Type'] for row in COMMODITY_
 COMMODITY_COLUMNS = ('Commodity', 'Billing Type', 'Service', 'Type')
 BILLING_UNITS = {'Tons': 'Billed tonne', 'Container': 'Billed container'}
 RATE_SECRET = Path('/etc/secrets/rates.json')
+def with_bagging_account(rates):
+    legacy = ['MOFED', 'SULPHUR', '', 'Bagging labour', 'TZS', 'Bag']
+    return [[*row[:2], '6360005', *row[3:]] if row[:6] == legacy else row for row in rates]
+
 RATES = RATE_TEMPLATE
 if os.environ.get('RENDER') == 'true' and RATE_SECRET.is_file():
-    RATES = json.loads(RATE_SECRET.read_text())
+    RATES = with_bagging_account(json.loads(RATE_SECRET.read_text()))
     if [row[:6] for row in RATES] != [row[:6] for row in RATE_TEMPLATE]:
         raise RuntimeError('Hosted rates must match the app rate template.')
 
@@ -157,6 +161,7 @@ def invoice_fields(dates, job, month):
     return [status,invoice_month,day]
 
 def run(month, ledger, fob_rows, rates, prior_ledger=(), assignments=None):
+    rates = with_bagging_account(rates)
     first = date.fromisoformat(month + '-01')
     prior = (first - timedelta(days=1)).isoformat()[:7]
     fob = {}
