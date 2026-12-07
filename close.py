@@ -328,3 +328,41 @@ def check_revenue(out, r, info, lookup):
     if re.search(r'accru|revers',description,re.I):
         status='Journal or reversal. Review separately.'
     out.append([job,site,product,account,day,qty,unit,-amount,expected,variance,status,description])
+
+
+REVENUE_PIVOT_HEADERS = [
+    'Job', 'Warehouse', 'Commodity', 'GL', 'Unit', 'Billing quantity',
+    'Posted USD', 'Posted USD per unit', 'Expected USD per unit',
+    'Billed tonnes', 'Posted USD per tonne', 'Expected USD per tonne',
+    'Billed containers', 'Posted USD per container', 'Expected USD per container',
+    'Expected USD', 'Variance USD', 'Status',
+]
+
+
+def revenue_pivot(rows):
+    groups = {}
+    for index, row in enumerate(rows):
+        groups.setdefault(row[0] or index, []).append(row)
+
+    def total(lines, column):
+        values = [line[column] for line in lines]
+        return round(sum(values), 2) if values and all(value is not None for value in values) else None
+
+    def quantity_and_rates(lines):
+        quantity = sum(line[5] for line in lines) if lines and all(line[5] is not None for line in lines) else None
+        posted, expected = total(lines, 7), total(lines, 8)
+        return [quantity, posted / quantity if quantity and posted is not None else None,
+                expected / quantity if quantity and expected is not None else None]
+
+    output = []
+    for lines in groups.values():
+        labels = [', '.join(dict.fromkeys(str(line[col]) for line in lines if line[col])) for col in (1, 2, 3)]
+        units = {line[6] for line in lines}
+        unit = next(iter(units)) if len(units) == 1 else 'Mixed' if None not in units and '' not in units else 'Partly unidentified'
+        tonnes = quantity_and_rates([line for line in lines if line[6] == 'Billed tonne'])
+        containers = quantity_and_rates([line for line in lines if line[6] == 'Billed container'])
+        single = quantity_and_rates(lines) if unit and unit not in ('Mixed', 'Partly unidentified') else [None, None, None]
+        statuses = ', '.join(dict.fromkeys(line[10] for line in lines))
+        output.append([lines[0][0], *labels, unit, single[0], total(lines, 7), *single[1:],
+                       *tonnes, *containers, total(lines, 8), total(lines, 9), statuses])
+    return output
