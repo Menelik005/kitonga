@@ -13,6 +13,7 @@ import os
 import re
 
 from cost_gl import summarize_cost_gl
+from cost_reversal_review import review_costs
 from fob_job_view import fob_workbook_rows
 
 import openpyxl
@@ -277,7 +278,9 @@ def run(month, ledger, fob_rows, rates, prior_ledger=(), assignments=None):
         pnl.append([site,rev,cost,other,margin,variance,note])
     fob_issues = [[job, 'FOB reconciliation', 'FOB job has no selected-month handling posting', 'May be open, outside the billing period or missing from the GL.']
                   for job, info in fob.items() if info and info[2]=='FOB' and info[5].startswith(month) and job not in by_job]
-    return dict(month=month,through=max(r[0] for r in current),history_from=min(r[0] for r in [*history, *current]),lines=len(current),gl=current,warehouse_issues=exceptions,cost_gl=summarize_cost_gl(month, reporting_rows, fob, rates),
+    cost_reversal_review, human_review, reversal_vj, earlier_revenue = review_costs(month, current, history)
+    return dict(cost_reversal_review=cost_reversal_review, human_review=human_review, reversal_vj=reversal_vj, earlier_revenue=earlier_revenue,
+                month=month,through=max(r[0] for r in current),history_from=min(r[0] for r in [*history, *current]),lines=len(current),gl=current,warehouse_issues=exceptions,cost_gl=summarize_cost_gl(month, reporting_rows, fob, rates),
                 jobs=sorted(jobs),job_matrix=fob_workbook_rows(sorted(jobs),reporting_rows,fob,rates),pnl=pnl,issues=issues+fob_issues,revenue=revenue_checks,reversals=reversals,costs=costs,proposed=proposed,rates=rates)
 
 def record_pl(rollup, row):

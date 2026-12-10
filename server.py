@@ -90,6 +90,9 @@ HEADERS = {
     'pnl': ['Warehouse','Revenue USD','Cost of sales USD','Other P&L costs USD','Net USD','Prior-month variance USD','Notes'],
     'jobs': ['Job','Warehouse','Commodity','Method','Offloaded tonnes','Containers','Revenue USD','Posted costs USD','Margin USD','Cost USD/t','Cost USD/container','Invoice status','Invoice month','Invoice GL date'],
     'revenue': ['Job','Warehouse','Commodity','GL','Date','Billing quantity','Unit','Posted USD','Expected USD','Variance USD','Status','Description'],
+    'cost_reversal_review': ['Job','GL','Earlier revenue months','Cost lines','Net cost USD','Current invoice evidence','Current invoice instructions','Earlier invoice months','Earlier invoice instructions','Supplier expense references','Status'],
+    'human_review': ['Reason','Job','GL','Period or posting date','Cost lines','Net cost USD','Invoice or expense reference','Warehouse','Description'],
+    'earlier_revenue': ['Job','GL','Revenue posting month','Revenue lines','Net revenue USD'],
     'costs': ['Job','Warehouse','Commodity','GL','Charge','Currency','Basis','Quantity','Rate','Expected cost','Posted GL USD by account','Status'],
     'reversals': ['Job','GL','Date','Posted USD','Review','Supplier evidence','Description'],
     'warehouse_issues': ['GL date','Account','Job','Source warehouse','GL amount USD','Description','Assigned warehouse'],
@@ -164,6 +167,7 @@ def excel_report(result):
     book = openpyxl.Workbook()
     book.remove(book.active)
     names={'job_matrix':'FOB job matrix','cost_gl':'Cost by GL','pnl':'Warehouse P&L','jobs':'FOB jobs','revenue':'Revenue posting lines','combined_revenue':'Revenue checks','costs':'Cost review','reversals':'Reversals','issues':'Reconciliation','rates':'Rate snapshot','proposed':'Adjustment review','warehouse_issues':'Warehouse exceptions'}
+    names.update(cost_reversal_review='Cost reversal review', human_review='Human review', earlier_revenue='Earlier revenue by job and GL')
     names['gl']='Working GL' if not result['final'] else 'Confirmed GL'
     if result.get('report_end'):
         scope=book.create_sheet('Report scope')
@@ -181,6 +185,8 @@ def excel_report(result):
             cell.font=openpyxl.styles.Font(bold=True,color='FFFFFF')
             cell.fill=openpyxl.styles.PatternFill('solid',fgColor=GRAPHITE)
     for name, headers in {**HEADERS,'combined_revenue':COMBINED_REVENUE_HEADERS,'gl':GL_HEADERS}.items():
+        if name in ('cost_reversal_review', 'human_review', 'earlier_revenue') and name not in result:
+            continue
         sheet=book.create_sheet(names[name])
         rows=combined_revenue(result) if name=='combined_revenue' else result[name]
         if name=='revenue':
@@ -333,7 +339,8 @@ def positive_rate(value):
     raise ValueError('Enter positive exchange rates for BC1 and BC2.')
 
 def journal_csv(result, payload):
-    reversal = payload.get('reversal') is True
+    reversal_vj = payload.get('reversal_vj') is True
+    reversal = reversal_vj or payload.get('reversal') is True
     try:
         posting = date.fromisoformat(payload.get('reversal_date' if reversal else 'date') or '')
     except (TypeError, ValueError):
@@ -345,9 +352,18 @@ def journal_csv(result, payload):
     bc1=positive_rate(payload.get('bc1'))
     bc2=positive_rate(payload.get('bc2'))
     approved=payload.get('amounts',{})
+    if reversal_vj:
+        if result.get('partial_period'):
+            raise ValueError('Use a full-month close to export the reversal VJ.')
+        eligible = result.get('reversal_vj', [])
+        approved = {f'{job}|{gl}': net for job, gl, net in eligible}
+        lookup = {(job, gl) for job, gl, _ in eligible}
+    else:
+        lookup = {(row[0],row[3]) for row in result['proposed'] if re.fullmatch(r'63\d{5}',row[3])}
     if not approved:
+        if reversal_vj:
+            raise ValueError('No costs qualify for the reversal VJ. Refresh the close if GL or history changed.')
         raise ValueError('Enter an approved amount on at least one adjustment row.')
-    lookup={(row[0],row[3]):row for row in result['proposed'] if re.fullmatch(r'63\d{5}',row[3])}
     output=io.StringIO(newline='')
     writer=csv.writer(output,lineterminator='\r\n')
     writer.writerow(JOURNAL_HEADERS)
@@ -365,6 +381,8 @@ def journal_csv(result, payload):
         description=f'{"Accrued" if value>0 else "Reverse accrued"} logistics expense - {result["month"]}'
         if reversal:
             description = f'Reversal of accrual journal - {result["month"]}'
+        if reversal_vj:
+            description = f'Reversal VJ - no invoice evidence - {result["month"]}'
         for gl, is_debit in ((account, (value > 0) != reversal), ('4050002', (value < 0) != reversal)):
             writer.writerow([gl,'',absolute if is_debit else '0', '0' if is_debit else absolute,
                              'USD',bc1,bc2,description,'','','','','','',job,'',

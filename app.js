@@ -171,6 +171,8 @@ function table(key, rows, editable = false) {
     const [postedRate,expectedRate]=columnOrder.splice(-2);
     columnOrder.splice(8,0,postedRate,expectedRate);
   }
+  activeTable.key = key;
+  activeTable.columnOrder = columnOrder;
   const body = rows.map((row,index) => `<tr data-row="${index}">${columnOrder.map(col=>{const v=row[col]; return `<td data-column="${col}">${editable && col===6
     ? `<input type="number" min="0" step="any" data-rate="${index}" aria-label="${esc(row.slice(0,6).join(' '))}" value="${esc(v)}" placeholder="Pending">`
     : key==='warehouse_issues' && col===6 && tab==='Reconciliation'
@@ -198,6 +200,7 @@ function table(key, rows, editable = false) {
     ${(editable?filters.slice(1):filters).join('')}
     <label class="filter-control filter-search" for="filter-query">Search<input id="filter-query" name="search" type="search" placeholder="${editable?'Search rates':'Search all columns'}" value="${esc(prefs.query)}"></label>
     <button type="button" class="secondary" data-clear-filter>Clear filters</button>
+    <button type="button" class="secondary" data-action="export-table">Export visible CSV</button>
     <span id="row-count" class="small" role="status"></span>
     ${editable?`<button type="button" class="rate-pending" data-rate-pending aria-pressed="${prefs.rateType==='pending'}">${rows.filter(row=>row[6]===null).length} need confirmation</button>`:''}</div>
     <div class="scroll ${editable?'rates-table':key==='warehouse_issues'?'warehouse-table':key==='job_matrix'?'fob-workbook-table':''}" tabindex="0" role="region" aria-label="${key==='warehouse_issues'?'Warehouse exceptions':esc(key)}">
@@ -359,7 +362,7 @@ function render() {
       +note('Revenue checks use the commodity billing type when the FOB quantity does not match a billing unit and a corresponding USD rate is configured.')
       +(rows.length?table('commodity_billing',rows):note('The commodity billing list has not been configured.'));
   } else if(tab==='Reconciliation'){
-    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',combined_revenue:'Revenue rates',revenue:'Revenue posting lines',costs:'Cost review',reversals:'Reversals',proposed:'Adjustment review'};
+    const views={warehouse_issues:'Warehouse exceptions',issues:'GL vs FOB',combined_revenue:'Revenue rates',revenue:'Revenue posting lines',costs:'Cost review',reversals:'Reversals',cost_reversal_review:'Cost reversal review',human_review:'Human review',earlier_revenue:'Earlier revenue',proposed:'Adjustment review'};
     page.innerHTML=title('Reconciliation','Review differences and source evidence before making adjustments.')
       +`<div class="controls">${Object.entries(views).map(([key,label])=>{
         const count=runData?.[key]?.length;
@@ -380,7 +383,19 @@ function render() {
         <button type="button" class="secondary" data-action="reversal-journal">Download reversal CSV</button></div></section>` : '')
       +(view==='combined_revenue' ? note('The benchmark adds the saved USD per tonne rate to the saved USD per container rate divided by 25 tonnes. Tonne-billed jobs show USD/t, including both charges on combined FOB jobs. Container-only jobs show USD/container. The combined tonne benchmark applies to eligible 20-ft and 40-ft general-purpose jobs.')+`<div class="controls"><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
       +(view==='revenue' ? note('Posted USD per unit is the posted amount divided by billing quantity. Expected USD per unit is the expected amount divided by that same quantity, using the applicable saved rate and any billing percentage. A blank means the calculation is unavailable.')+`<div class="controls"><button class="secondary" data-tab="Commodity billing">View commodity billing rules</button><button class="secondary" data-action="refresh-revenue">Refresh revenue checks</button></div>` : '')
-      +(runData?table(view,runData[view]):note('Run a working close to see reconciliation results.'));
+      +(runData && !runData.final && Array.isArray(runData.human_review) ? `<div class="controls">
+        <button type="button" class="secondary" data-action="export-human-review">Export all human-review rows</button>
+        ${runData.reversal_vj.length && !runData.partial_period && period.value>='2026-11' ? `<button type="button" class="secondary" data-action="open-reversal-vj">Reversal VJ · ${runData.reversal_vj.length}</button>` : ''}
+        </div>` : '')
+      +(runData && view==='cost_reversal_review' ? note('Reviews costs for jobs with earlier revenue and no revenue in the selected month. The net cost band for current invoice evidence is (USD 1,000) through USD 500. The USD 100 absolute cutoff applies to pairs without current invoice evidence.') : '')
+      +(runData && view==='cost_reversal_review' && !runData.final && !runData.partial_period && runData.reversal_vj?.length && period.value>='2026-11' ? `<section class="panel">
+        <h2>Reversal VJ</h2><p>The export includes all eligible job and GL pairs in this close and balances against account 4050002.</p>
+        <div class="controls">
+        <label>Reversal date <input type="date" required data-journal-field="reversal_date" min="${nextMonthStart(period.value)}" value="${esc(journalDraft.reversal_date ?? nextMonthStart(period.value))}"></label>
+        <label>BC1 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc1" value="${esc(journalDraft.bc1)}"></label>
+        <label>BC2 rate <input type="number" step="any" min="0.000000001" required data-journal-field="bc2" value="${esc(journalDraft.bc2)}"></label>
+        <button type="button" class="primary" data-action="reversal-vj">Export reversal VJ</button></div></section>` : '')
+      +(runData && Array.isArray(runData[view]) ? table(view,runData[view]) : (runData ? note('Refresh the close to calculate this review.')+`<button type="button" class="secondary" data-action="refresh-preview">Refresh close</button>` : note('Run a working close to see reconciliation results.')));
   } else if(tab==='FOB jobs'){
     page.innerHTML=title('FOB jobs','Matched job totals, margins, and costs per tonne or container.')
       +(period.value<'2026-11'?note('Historical preview. Adjustments and final closes start in November 2026.'):'')
@@ -450,15 +465,24 @@ function visibleJournalAmounts(rows, nodes, overrides){
   }
   return amounts;
 }
-async function downloadJournal(reversal, reversalDate){
+function exportTableCsv(key, headers, rows){
+  const cell = value => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"','""') + '"';
+  };
+  const csv = [headers,...rows].map(row=>row.map(cell).join(',')).join('\r\n');
+  download(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}),`RLT_${period.value}_${key}.csv`);
+}
+async function downloadJournal(reversal, reversalDate, reversalVj = false){
   const nodes=page.querySelectorAll('tbody tr[data-row]:not([hidden])');
-  const amounts=visibleJournalAmounts(activeTable.rows,nodes,journalDraft.amounts);
-  if(!Object.keys(amounts).length)throw new Error('No journal amounts to download for the visible rows.');
+  const amounts=reversalVj ? {} : visibleJournalAmounts(activeTable.rows,nodes,journalDraft.amounts);
+  if(!reversalVj && !Object.keys(amounts).length)throw new Error('No journal amounts to download for the visible rows.');
   const file=await fetch(`/api/journal/${reviewId}`,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...journalDraft,amounts,reversal,reversal_date:reversalDate})
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...journalDraft,amounts,reversal,reversal_vj:reversalVj,reversal_date:reversalDate})
   });
   if(!file.ok)await response(file);
-  download(await file.blob(),`UploadGeneralLedger_${reversal ? reversalDate+'_Reversal' : period.value}.csv`);
+  download(await file.blob(),`UploadGeneralLedger_${reversal ? reversalDate+(reversalVj?'_Reversal_VJ':'_Reversal') : period.value}.csv`);
   status.textContent=reversal?'Balanced reversal journal downloaded.':'Balanced accrual journal downloaded.';
 }
 function download(blob,name){
@@ -568,13 +592,26 @@ document.addEventListener('click',event=>{
     selectRateRevision(value.id);
     status.textContent='Rate revision saved. Refresh the preview to apply it.';
   });
-  if(['journal','reversal-journal'].includes(b.dataset.action)){
-    const reversal=b.dataset.action==='reversal-journal';
+  if(b.dataset.action==='export-table'){
+    const {key, headers, rows, columnOrder}=activeTable;
+    const visible=[...page.querySelectorAll('tbody tr[data-row]:not([hidden])')].map(node=>
+      columnOrder.map(col=>node.querySelector(`td[data-column="${col}"] input, td[data-column="${col}"] select`)?.value ?? rows[Number(node.dataset.row)][col]));
+    exportTableCsv(key,columnOrder.map(col=>headers[col]),visible);
+    return;
+  }
+  if(b.dataset.action==='export-human-review'){
+    exportTableCsv('human_review',config.headers.human_review,runData.human_review);
+    return;
+  }
+  if(b.dataset.action==='open-reversal-vj'){view='cost_reversal_review';render();return;}
+  if(['journal','reversal-journal','reversal-vj'].includes(b.dataset.action)){
+    const reversalVj=b.dataset.action==='reversal-vj';
+    const reversal=reversalVj || b.dataset.action==='reversal-journal';
     const dateField=page.querySelector(`[data-journal-field="${reversal?'reversal_date':'date'}"]`);
     for(const field of [dateField,...page.querySelectorAll('[data-journal-field="bc1"],[data-journal-field="bc2"]')]){
       if(!field.reportValidity())return;
     }
-    perform(reversal?'Preparing the reversal journal…':'Preparing the accrual journal…',()=>downloadJournal(reversal,dateField.value));
+    perform(reversal?'Preparing the reversal journal…':'Preparing the accrual journal…',()=>downloadJournal(reversal,dateField.value,reversalVj));
   }
   if(b.dataset.action==='export-fixes')perform('Preparing the fixes workbook…',exportFixes);
   if(b.dataset.action==='recheck')perform('Applying warehouse assignments…',()=>execute(false,'Reconciliation'));
